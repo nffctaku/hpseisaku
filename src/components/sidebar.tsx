@@ -22,6 +22,7 @@ import {
   LayoutGrid,
   User,
   History,
+  BarChart,
   type LucideIcon,
 } from 'lucide-react';
 import { signOut } from 'firebase/auth';
@@ -76,6 +77,7 @@ export function Sidebar() {
         { href: `/admin/matches`, label: '試合管理', icon: Calendar, badge: 'UPDATE' },
         { href: `/admin/friendly-matches`, label: '単発試合', icon: Calendar },
         { href: `/admin/players`, label: '選手管理', icon: Users },
+        { href: `/admin/player-stats`, label: '選手成績', icon: BarChart, badge: 'NEW' },
       ],
     },
     {

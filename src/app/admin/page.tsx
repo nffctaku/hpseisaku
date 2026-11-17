@@ -9,7 +9,7 @@ import { useCareer } from "@/contexts/CareerContext";
 import { MAX_CAREERS } from "@/lib/career-constants";
 import { db } from "@/lib/firebase";
 import {
-  ArrowLeftRight, BookOpen, Calendar, ChevronLeft, ChevronRight, X,
+  ArrowLeftRight, BookOpen, BarChart, Calendar, ChevronLeft, ChevronRight, X,
   CreditCard, Home, LineChart, Mail, Newspaper, Shield, Tv, Trophy,
   Users, LayoutGrid, Eye, Share2, History, Copy, FolderPlus, type LucideIcon,
 } from "lucide-react";
@@ -170,6 +170,7 @@ export default function AdminHomePage() {
     { title: "チーム・試合", color: "#60a5fa", items: [
       { href: "/admin/teams", label: "チーム管理", icon: Shield },
       { href: "/admin/players", label: "選手管理", icon: Users },
+      { href: "/admin/player-stats", label: "選手成績", icon: BarChart, badge: "NEW" },
       { href: "/admin/competitions", label: "大会管理", icon: Trophy },
       { href: "/admin/matches", label: "試合管理", icon: Calendar },
     ] },
