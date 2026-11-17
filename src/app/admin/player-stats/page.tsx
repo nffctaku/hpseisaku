@@ -110,7 +110,7 @@ function parseInputValue(raw: string | undefined): number | null {
 export default function PlayerStatsPage() {
   const { user } = useAuth();
   const { activeCareer } = useCareer();
-  const { clubInfo } = useClub();
+  const { clubInfo, mainTeamId } = useClub();
 
   const clubUid = activeCareer?.clubUid || user?.clubUid || user?.uid || null;
   const careerId = activeCareer?.id || user?.uid || "default";
@@ -121,6 +121,7 @@ export default function PlayerStatsPage() {
   const [selectedSeason, setSelectedSeason] = useState<string>("");
   const [competitions, setCompetitions] = useState<CompetitionOption[]>([]);
   const [selectedCompetitionId, setSelectedCompetitionId] = useState<string>(ALL_COMPETITIONS_ID);
+  const [teams, setTeams] = useState<{ id: string; name: string }[]>([]);
   const [teamId, setTeamId] = useState<string | null>(null);
 
   const [eventStats, setEventStats] = useState<Record<string, SeasonStatValues>>({});
@@ -133,29 +134,35 @@ export default function PlayerStatsPage() {
 
   const [saving, setSaving] = useState(false);
 
-  // Load team id
+  // Load teams and select initial team
   useEffect(() => {
     if (!clubUid) return;
     let cancelled = false;
-    const resolveTeam = async () => {
+    const resolveTeams = async () => {
       try {
-        const profileRef = doc(db, "club_profiles", clubUid);
-        const profileSnap = await getDocs(collection(db, "club_profiles"));
-        // useClub already loads mainTeamId; but if null, fall back to first team
-        if (cancelled) return;
         const teamsSnap = await getDocs(collection(db, `clubs/${clubUid}/teams`));
         if (cancelled) return;
-        const firstTeam = teamsSnap.docs[0]?.id;
-        setTeamId(firstTeam || null);
+        const list = teamsSnap.docs
+          .map((d) => ({
+            id: d.id,
+            name: (d.data() as any)?.name || d.id,
+          }))
+          .sort((a, b) => a.name.localeCompare(b.name));
+        setTeams(list);
+        setTeamId((prev) => {
+          if (prev && list.some((t) => t.id === prev)) return prev;
+          if (mainTeamId && list.some((t) => t.id === mainTeamId)) return mainTeamId;
+          return list[0]?.id || null;
+        });
       } catch (e) {
         console.error("[PlayerStatsPage] team resolve failed", e);
       }
     };
-    void resolveTeam();
+    void resolveTeams();
     return () => {
       cancelled = true;
     };
-  }, [clubUid]);
+  }, [clubUid, mainTeamId]);
 
   // Load seasons
   useEffect(() => {
@@ -173,7 +180,7 @@ export default function PlayerStatsPage() {
           .sort((a, b) => toSlashSeason(b).localeCompare(toSlashSeason(a)));
         setSeasons(list);
         if (list.length > 0 && !selectedSeason) {
-          setSelectedSeason(toSlashSeason(list[0]));
+          setSelectedSeason(list[0]);
         }
         setLoading(false);
       },
@@ -184,7 +191,7 @@ export default function PlayerStatsPage() {
       }
     );
     return () => unsubscribe();
-  }, [clubUid, selectedSeason]);
+  }, [clubUid]);
 
   // Load players
   useEffect(() => {
@@ -510,6 +517,21 @@ export default function PlayerStatsPage() {
         </div>
 
         <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+          <div className="flex-1">
+            <label className="text-xs text-white/60 mb-1 block">チーム</label>
+            <Select value={teamId ?? ""} onValueChange={(v) => setTeamId(v || null)} disabled={teams.length === 0}>
+              <SelectTrigger className="bg-white/10 text-white border-white/15 w-full">
+                <SelectValue placeholder="チームを選択" />
+              </SelectTrigger>
+              <SelectContent>
+                {teams.map((t) => (
+                  <SelectItem key={t.id} value={t.id}>
+                    {t.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           <div className="flex-1">
             <label className="text-xs text-white/60 mb-1 block">シーズン</label>
             <Select value={selectedSeason} onValueChange={setSelectedSeason} disabled={loading}>
