@@ -34,6 +34,11 @@ export function toDashSeason(season: string): string {
   return season;
 }
 
+export function seasonEquals(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  return a === b || toSlashSeason(a) === toSlashSeason(b) || toDashSeason(a) === toDashSeason(b);
+}
+
 export function seasonKeyCandidates(season: string): string[] {
   return Array.from(
     new Set(

@@ -48,6 +48,7 @@ interface Player {
   number: number;
   position: string;
   photoUrl?: string;
+  seasons?: string[];
 }
 
 interface CompetitionOption {
@@ -212,6 +213,7 @@ export default function PlayerStatsPage() {
               number: typeof data?.number === "number" ? data.number : 0,
               position: typeof data?.position === "string" ? data.position : "",
               photoUrl: typeof data?.photoUrl === "string" ? data.photoUrl : undefined,
+              seasons: Array.isArray(data?.seasons) ? (data.seasons as string[]) : undefined,
             } as Player;
           })
           .sort((a, b) => (a.number ?? 0) - (b.number ?? 0) || a.name.localeCompare(b.name));
@@ -351,9 +353,14 @@ export default function PlayerStatsPage() {
       const matchesSearch = !searchQuery || p.name.toLowerCase().includes(searchQuery.toLowerCase());
       const matchesPos =
         positionFilter === "ALL" || normalizePosition(p.position) === positionFilter;
-      return matchesSearch && matchesPos;
+      const matchesSeason =
+        !selectedSeason ||
+        !p.seasons ||
+        p.seasons.length === 0 ||
+        p.seasons.some((s) => seasonEquals(s, selectedSeason));
+      return matchesSearch && matchesPos && matchesSeason;
     });
-  }, [players, searchQuery, positionFilter]);
+  }, [players, searchQuery, positionFilter, selectedSeason]);
 
   const competitionOptionsForSeason = useMemo(() => {
     const list = competitions.filter((c) => seasonEquals(c.season || "", selectedSeason));
