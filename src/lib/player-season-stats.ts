@@ -15,6 +15,7 @@ export interface SeasonStatValues {
   assists: number;
   yellowCards: number;
   redCards: number;
+  avgRating: number | null;
 }
 
 export interface ManualStatRecord {
@@ -28,6 +29,7 @@ export interface ManualStatRecord {
   assists?: number | null;
   yellowCards?: number | null;
   redCards?: number | null;
+  avgRating?: number | null;
   updatedAt?: string;
 }
 
@@ -47,28 +49,30 @@ const STAT_KEYS: (keyof SeasonStatValues)[] = [
   "assists",
   "yellowCards",
   "redCards",
+  "avgRating",
 ];
 
 export function emptySeasonStatValues(): SeasonStatValues {
-  return { appearances: 0, goals: 0, assists: 0, yellowCards: 0, redCards: 0 };
+  return { appearances: 0, goals: 0, assists: 0, yellowCards: 0, redCards: 0, avgRating: 0 };
 }
 
 export function resolveStat(
-  eventValue: number,
+  eventValue: number | null,
   manualValue: number | null | undefined
 ): ResolvedStat {
   const manual =
     typeof manualValue === "number" && Number.isFinite(manualValue)
       ? manualValue
       : null;
-  const resolved = manual ?? eventValue;
+  const safeEvent = typeof eventValue === "number" && Number.isFinite(eventValue) ? eventValue : 0;
+  const resolved = manual ?? safeEvent;
   return {
     value: resolved,
-    eventValue,
+    eventValue: safeEvent,
     manualValue: manual,
-    source: manual !== null ? "manual" : eventValue > 0 ? "event" : "none",
+    source: manual !== null ? "manual" : safeEvent > 0 ? "event" : "none",
     warning:
-      manual !== null && manual < eventValue ? "manualLessThanEvent" : undefined,
+      manual !== null && manual < safeEvent ? "manualLessThanEvent" : undefined,
   };
 }
 
@@ -161,6 +165,10 @@ export function buildManualStatsMap(
         typeof r.redCards === "number" && Number.isFinite(r.redCards)
           ? r.redCards
           : 0,
+      avgRating:
+        typeof r.avgRating === "number" && Number.isFinite(r.avgRating)
+          ? r.avgRating
+          : null,
     };
 
     if (!map.has(season)) map.set(season, new Map());
@@ -193,6 +201,11 @@ export function computePlayerAllCompetitionStats(
 ): ResolvedSeasonStats {
   const summed = {} as ResolvedSeasonStats;
   for (const key of STAT_KEYS) {
+    if (key === "avgRating") {
+      // 評価点は大会別の合計ではなく、全大会手入力または未登録とする
+      summed[key] = resolveStat(0, null);
+      continue;
+    }
     let value = 0;
     for (const compId of Object.keys(perCompetition)) {
       if (compId === ALL_COMPETITIONS_ID) continue;

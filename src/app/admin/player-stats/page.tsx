@@ -92,12 +92,21 @@ type ManualInputMap = Record<
   Partial<Record<keyof SeasonStatValues, string>>
 >;
 
-const STAT_COLUMNS: { key: keyof SeasonStatValues; label: string; width: string }[] = [
+interface StatColumn {
+  key: keyof SeasonStatValues;
+  label: string;
+  width: string;
+  rating?: boolean;
+  max?: number;
+}
+
+const STAT_COLUMNS: StatColumn[] = [
   { key: "appearances", label: "試合数", width: "w-20" },
   { key: "goals", label: "得点", width: "w-20" },
   { key: "assists", label: "アシスト", width: "w-20" },
   { key: "yellowCards", label: "黄", width: "w-16" },
   { key: "redCards", label: "赤", width: "w-16" },
+  { key: "avgRating", label: "評価点", width: "w-20", rating: true, max: 10 },
 ];
 
 function normalizePosition(pos: unknown): string {
@@ -118,11 +127,13 @@ function seasonEquals(a: string, b: string): boolean {
   );
 }
 
-function parseInputValue(raw: string | undefined): number | null {
+function parseInputValue(raw: string | undefined, allowDecimal = false, max?: number): number | null {
   if (raw === undefined || raw === "") return null;
   const n = Number(raw);
   if (!Number.isFinite(n)) return null;
-  return Math.max(0, Math.floor(n));
+  const v = allowDecimal ? Math.max(0, n) : Math.max(0, Math.floor(n));
+  if (typeof max === "number" && v > max) return max;
+  return v;
 }
 
 export default function PlayerStatsPage() {
@@ -346,6 +357,7 @@ export default function PlayerStatsPage() {
           assists: data.assists,
           yellowCards: data.yellowCards,
           redCards: data.redCards,
+          avgRating: data.avgRating,
           updatedAt: data.updatedAt,
         };
       });
@@ -361,6 +373,7 @@ export default function PlayerStatsPage() {
             assists: typeof r.assists === "number" ? String(r.assists) : undefined,
             yellowCards: typeof r.yellowCards === "number" ? String(r.yellowCards) : undefined,
             redCards: typeof r.redCards === "number" ? String(r.redCards) : undefined,
+            avgRating: typeof r.avgRating === "number" ? String(r.avgRating) : undefined,
           };
         }
       }
@@ -497,9 +510,9 @@ export default function PlayerStatsPage() {
           updatedAt: serverTimestamp(),
         };
 
-        for (const { key } of STAT_COLUMNS) {
+        for (const { key, rating, max } of STAT_COLUMNS) {
           const raw = inputs[key];
-          const parsed = parseInputValue(raw);
+          const parsed = parseInputValue(raw, rating, max);
           if (parsed === null) {
             data[key] = deleteField();
           } else {
@@ -679,21 +692,29 @@ export default function PlayerStatsPage() {
                       const stat = resolved?.[col.key];
                       const rawValue = inputs[col.key];
                       const hasManual = rawValue !== undefined;
+                      const parsedValue = parseInputValue(rawValue, col.rating, col.max);
                       const isWarning =
+                        !col.rating &&
                         hasManual &&
-                        parseInputValue(rawValue) !== null &&
-                        (parseInputValue(rawValue) as number) < (stat?.eventValue ?? 0);
+                        parsedValue !== null &&
+                        parsedValue < (stat?.eventValue ?? 0);
+                      const isRating = col.key === "avgRating";
+                      const placeholder = isRating
+                        ? "—"
+                        : String(stat?.eventValue ?? 0);
                       return (
                         <td key={col.key} className="px-2 py-2 text-center">
                           <div className="flex flex-col items-center gap-1">
                             <Input
                               type="number"
                               min={0}
+                              max={col.max}
+                              step={col.rating ? "0.01" : "1"}
                               value={rawValue ?? ""}
                               onChange={(e) =>
                                 handleInputChange(player.id, col.key, e.target.value)
                               }
-                              placeholder={String(stat?.eventValue ?? 0)}
+                              placeholder={placeholder}
                               className={`w-full min-w-[3.5rem] bg-white/10 border-white/15 text-center text-white placeholder:text-white/30 ${
                                 isWarning ? "border-orange-400" : ""
                               }`}
