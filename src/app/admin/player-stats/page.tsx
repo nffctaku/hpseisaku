@@ -32,6 +32,7 @@ import {
   collection,
   deleteField,
   doc,
+  getDoc,
   getDocs,
   onSnapshot,
   query,
@@ -41,6 +42,22 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import { BarChart, Loader2, Save, Search, User } from "lucide-react";
+
+interface TeamDoc {
+  id: string;
+  name: string;
+  isMain?: boolean;
+}
+
+function resolveDefaultOwnTeamId(teams: TeamDoc[], clubUid: string, mainTeamId: string | null): string | null {
+  if (mainTeamId && teams.some((t) => t.id === mainTeamId)) return mainTeamId;
+  const isMainTeam = teams.find((t) => t.isMain);
+  if (isMainTeam) return isMainTeam.id;
+  const legacyTeam = teams.find((t) => t.id === clubUid);
+  if (legacyTeam) return legacyTeam.id;
+  if (teams.length === 1) return teams[0].id;
+  return null;
+}
 
 interface Player {
   id: string;
@@ -141,19 +158,28 @@ export default function PlayerStatsPage() {
     let cancelled = false;
     const resolveTeams = async () => {
       try {
-        const teamsSnap = await getDocs(collection(db, `clubs/${clubUid}/teams`));
+        const [teamsSnap, profileSnap] = await Promise.all([
+          getDocs(collection(db, `clubs/${clubUid}/teams`)),
+          getDoc(doc(db, "club_profiles", clubUid)),
+        ]);
         if (cancelled) return;
         const list = teamsSnap.docs
           .map((d) => ({
             id: d.id,
             name: (d.data() as any)?.name || d.id,
+            isMain: Boolean((d.data() as any)?.isMain),
           }))
           .sort((a, b) => a.name.localeCompare(b.name));
         setTeams(list);
+
+        const profileMainTeamId =
+          profileSnap.exists() && typeof (profileSnap.data() as any)?.mainTeamId === "string"
+            ? (profileSnap.data() as any).mainTeamId.trim()
+            : mainTeamId;
+        const defaultTeamId = resolveDefaultOwnTeamId(list, clubUid, profileMainTeamId);
         setTeamId((prev) => {
           if (prev && list.some((t) => t.id === prev)) return prev;
-          if (mainTeamId && list.some((t) => t.id === mainTeamId)) return mainTeamId;
-          return list[0]?.id || null;
+          return defaultTeamId || list[0]?.id || null;
         });
       } catch (e) {
         console.error("[PlayerStatsPage] team resolve failed", e);
