@@ -108,7 +108,18 @@ export async function GET(request: NextRequest, context: { params: Promise<{ clu
       logoUrl: competitionData?.logoUrl || undefined,
     };
 
-    if (!Array.isArray(competitionData?.teams) || competitionData.teams.length === 0) {
+    let validTeamIds = Array.isArray(competitionData?.teams)
+      ? Array.from(new Set((competitionData.teams as unknown[]).map(t => typeof t === 'string' ? t.trim() : '').filter(Boolean)))
+      : [];
+
+    // 存在しないチームIDは除外（Unknown Team 表示防止の最終防御線）
+    const missingTeamIds = validTeamIds.filter((id) => !teamsMap.has(id));
+    if (missingTeamIds.length > 0) {
+      console.warn('[PublicStandings] 存在しないチームIDを除外:', missingTeamIds);
+      validTeamIds = validTeamIds.filter((id) => teamsMap.has(id));
+    }
+
+    if (validTeamIds.length === 0) {
       return NextResponse.json({
         selectedCompetition,
         rankLabels: fetchedRankLabels,
@@ -117,10 +128,12 @@ export async function GET(request: NextRequest, context: { params: Promise<{ clu
       });
     }
 
+    const validTeamIdSet = new Set(validTeamIds);
+
     // Prefer manually saved standings if present
     if (!standingsSnap.empty) {
       const teamMatchesMap = new Map<string, { teamId: string; result: 'W' | 'D' | 'L'; date: any }[]>();
-      for (const teamId of competitionData.teams as string[]) {
+      for (const teamId of validTeamIds) {
         teamMatchesMap.set(teamId, []);
       }
 
@@ -170,6 +183,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ clu
       }
 
       const fetchedStandings: Standing[] = standingsSnap.docs
+        .filter((d) => validTeamIdSet.has(d.id))
         .map((d) => {
           const data = d.data() as any;
           const teamInfo = teamsMap.get(d.id);
@@ -207,7 +221,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ clu
     const standingsMap = new Map<string, Standing>();
     const teamMatchesMap = new Map<string, { teamId: string; result: 'W' | 'D' | 'L'; date: any }[]>();
 
-    for (const teamId of competitionData.teams as string[]) {
+    for (const teamId of validTeamIds) {
       const teamInfo = teamsMap.get(teamId);
       standingsMap.set(teamId, {
         id: teamId,

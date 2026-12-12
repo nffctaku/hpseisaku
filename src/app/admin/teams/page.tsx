@@ -447,16 +447,77 @@ export default function TeamsPage() {
   };
 
   const handleDelete = async () => {
-    if (!user || !deletingTeam) return;
-    if (!clubUid) return;
+    if (!user || !deletingTeam || !clubUid) return;
+    setLoading(true);
     try {
-      const teamDocRef = doc(db, `clubs/${clubUid}/teams`, deletingTeam.id);
-      await deleteDoc(teamDocRef);
+      const teamId = deletingTeam.id;
+      const teamName = deletingTeam.name;
+      const refs: string[] = [];
+
+      // 1) 大会の参加チームとして登録されているか
+      const compSnap = await getDocs(
+        query(collection(db, `clubs/${clubUid}/competitions`), where("teams", "array-contains", teamId))
+      );
+      compSnap.forEach((d) => refs.push(`大会「${d.data().name || d.id}」`));
+
+      // 2) 大会に登録されていなければ、試合データへの参照も確認する
+      if (refs.length === 0) {
+        // clubs/{clubUid}/matches（日程管理が保存するコレクション）
+        const [homeMatchSnap, awayMatchSnap] = await Promise.all([
+          getDocs(query(collection(db, `clubs/${clubUid}/matches`), where("homeTeamId", "==", teamId))),
+          getDocs(query(collection(db, `clubs/${clubUid}/matches`), where("awayTeamId", "==", teamId))),
+        ]);
+        homeMatchSnap.forEach((d) => refs.push(`試合(${d.data().homeTeamName || d.data().homeTeam || teamName} vs ${d.data().awayTeamName || d.data().awayTeam || "?"})`));
+        awayMatchSnap.forEach((d) => refs.push(`試合(${d.data().homeTeamName || d.data().homeTeam || "?"} vs ${d.data().awayTeamName || d.data().awayTeam || teamName})`));
+
+        // 旧データで homeTeamId が未設定の場合は homeTeam 名でも検索
+        if (teamName) {
+          const [homeMatchByName, awayMatchByName] = await Promise.all([
+            getDocs(query(collection(db, `clubs/${clubUid}/matches`), where("homeTeam", "==", teamName))),
+            getDocs(query(collection(db, `clubs/${clubUid}/matches`), where("awayTeam", "==", teamName))),
+          ]);
+          homeMatchByName.forEach((d) => refs.push(`試合(${d.data().homeTeam || teamName} vs ${d.data().awayTeam || "?"})`));
+          awayMatchByName.forEach((d) => refs.push(`試合(${d.data().homeTeam || "?"} vs ${d.data().awayTeam || teamName})`));
+        }
+
+        // clubs/{clubUid}/friendly_matches
+        const [homeFriendly, awayFriendly] = await Promise.all([
+          getDocs(query(collection(db, `clubs/${clubUid}/friendly_matches`), where("homeTeam", "==", teamId))),
+          getDocs(query(collection(db, `clubs/${clubUid}/friendly_matches`), where("awayTeam", "==", teamId))),
+        ]);
+        homeFriendly.forEach((d) => refs.push(`親善試合(${d.data().homeTeamName || d.data().homeTeam || teamName})`));
+        awayFriendly.forEach((d) => refs.push(`親善試合(${d.data().awayTeamName || d.data().awayTeam || teamName})`));
+
+        // 大会ラウンド内の試合
+        const compsSnap = await getDocs(collection(db, `clubs/${clubUid}/competitions`));
+        for (const compDoc of compsSnap.docs) {
+          const roundsSnap = await getDocs(collection(db, `clubs/${clubUid}/competitions/${compDoc.id}/rounds`));
+          for (const roundDoc of roundsSnap.docs) {
+            const [home, away] = await Promise.all([
+              getDocs(query(collection(db, `clubs/${clubUid}/competitions/${compDoc.id}/rounds/${roundDoc.id}/matches`), where("homeTeam", "==", teamId))),
+              getDocs(query(collection(db, `clubs/${clubUid}/competitions/${compDoc.id}/rounds/${roundDoc.id}/matches`), where("awayTeam", "==", teamId))),
+            ]);
+            home.forEach((d) => refs.push(`大会「${compDoc.data().name || compDoc.id}」${roundDoc.data().name || ""} - ${d.data().homeTeamName || d.data().homeTeam || teamName}`));
+            away.forEach((d) => refs.push(`大会「${compDoc.data().name || compDoc.id}」${roundDoc.data().name || ""} - ${d.data().awayTeamName || d.data().awayTeam || teamName}`));
+          }
+        }
+      }
+
+      if (refs.length > 0) {
+        const msg = `チーム「${teamName}」は以下のデータに紐づいているため削除できません。\n\n${refs.slice(0, 10).join("\n")}${refs.length > 10 ? "\n..." : ""}`;
+        toast.error(msg, { duration: 8000 });
+        setDeletingTeam(null);
+        return;
+      }
+
+      await deleteDoc(doc(db, `clubs/${clubUid}/teams`, teamId));
       toast.success("チームを削除しました。");
       setDeletingTeam(null);
     } catch (error) {
       console.error("Error deleting team: ", error);
       toast.error("削除に失敗しました。");
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -761,7 +822,7 @@ export default function TeamsPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>本当に削除しますか？</AlertDialogTitle>
             <AlertDialogDescription>
-              チーム「{deletingTeam?.name}」を削除します。この操作は元に戻せません。
+              チーム「{deletingTeam?.name}」を削除します。\n大会・試合・親善試合に紐づいている場合は削除できません（過去の記録を保護するため）。
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

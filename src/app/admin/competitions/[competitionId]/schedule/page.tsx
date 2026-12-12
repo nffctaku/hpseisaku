@@ -11,6 +11,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm, useFieldArray } from 'react-hook-form';
 import { format, parse, isValid } from 'date-fns';
 import { cn } from '@/lib/utils';
+import { generateRoundRobinFixtures } from '@/lib/schedule-fixtures';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -154,16 +155,38 @@ export default function SchedulePage() {
       if (cancelled) return;
       if (compSnap.exists()) {
         const compData = compSnap.data();
-        const teamNames = compData.teams || [];
-        
-        const clubsRef = collection(db, 'club_profiles');
-        const clubsSnap = await getDocs(clubsRef);
-        const allClubs = clubsSnap.docs.map(d => ({ id: d.id, ...d.data() })) as {id: string, clubName: string}[];
-        
-        const teamsWithIds = teamNames.map((name: string) => {
-          const foundClub = allClubs.find(c => c.clubName === name);
-          return { id: foundClub?.id || '', name: name };
+        const teamEntries: string[] = Array.isArray(compData.teams) ? compData.teams : [];
+
+        // competition.teams はチームIDを想定。存在しない/空のIDは無視する。
+        const teamIds = Array.from(
+          new Set(teamEntries.map((id) => typeof id === 'string' ? id.trim() : '').filter(Boolean))
+        );
+
+        const teamsSnap = await getDocs(collection(db, `clubs/${clubUid}/teams`));
+        const teamsById = new Map<string, { name: string }>();
+        const teamsByName = new Map<string, { id: string; name: string }>();
+        teamsSnap.forEach((d) => {
+          const data = d.data() as { name?: string };
+          const name = typeof data.name === 'string' ? data.name.trim() : '';
+          teamsById.set(d.id, { name: name || d.id });
+          if (name) teamsByName.set(name, { id: d.id, name });
         });
+
+        const teamsWithIds: Team[] = [];
+        for (const entry of teamIds) {
+          const byId = teamsById.get(entry);
+          if (byId) {
+            teamsWithIds.push({ id: entry, name: byId.name });
+            continue;
+          }
+          // 旧データで名前が入っていた場合の互換性フォールバック
+          const byName = teamsByName.get(entry);
+          if (byName) {
+            teamsWithIds.push(byName);
+            continue;
+          }
+          console.warn('[SchedulePage] Unknown team entry skipped:', entry);
+        }
 
         setCompetition({ id: compSnap.id, ...compData, teams: teamsWithIds } as Competition);
       } else {
@@ -180,17 +203,7 @@ export default function SchedulePage() {
   useEffect(() => {
     if (!user || !competition?.teams || competition.teams.length < 2) return;
 
-    const generatedFixtures = (() => {
-      const teams = competition.teams!;
-      const fixtures = [];
-      for (let i = 0; i < teams.length; i++) {
-        for (let j = i + 1; j < teams.length; j++) {
-          fixtures.push({ homeTeam: teams[i].name, awayTeam: teams[j].name, homeTeamId: teams[i].id, awayTeamId: teams[j].id });
-          fixtures.push({ homeTeam: teams[j].name, awayTeam: teams[i].name, homeTeamId: teams[j].id, awayTeamId: teams[i].id });
-        }
-      }
-      return fixtures;
-    })();
+    const generatedFixtures = generateRoundRobinFixtures(competition.teams);
 
     const matchesColRef = collection(db, `clubs/${clubUid}/matches`);
     const q = query(matchesColRef, where("competitionId", "==", competitionId));

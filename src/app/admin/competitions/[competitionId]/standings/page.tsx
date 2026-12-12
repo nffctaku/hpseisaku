@@ -95,33 +95,45 @@ export default function StandingsPage() {
           teamsMap.set(doc.id, { name: doc.data().name, logoUrl: doc.data().logoUrl });
       });
 
+      let validTeamIds = Array.isArray(competitionData?.teams)
+        ? Array.from(new Set((competitionData.teams as unknown[]).map(t => typeof t === 'string' ? t.trim() : '').filter(Boolean)))
+        : [];
+      const missingTeamIds = validTeamIds.filter((id) => !teamsMap.has(id));
+      if (missingTeamIds.length > 0) {
+        console.warn('[AdminStandings] 存在しないチームIDを除外:', missingTeamIds);
+        validTeamIds = validTeamIds.filter((id) => teamsMap.has(id));
+      }
+      const validTeamIdSet = new Set(validTeamIds);
+
       const standingsSnap = await getDocs(collection(db, `clubs/${clubUid}/competitions/${competitionId}/standings`));
       if (gen !== fetchGenRef.current) return;
-      const fetchedStandings = standingsSnap.docs.map(doc => {
-        const data = doc.data();
-        const teamInfo = teamsMap.get(doc.id);
-        return {
-          id: doc.id,
-          rank: data.rank || 0,
-          teamName: teamInfo?.name || data.teamName || 'Unknown Team',
-          logoUrl: teamInfo?.logoUrl,
-          played: data.played || 0,
-          wins: data.wins || 0,
-          draws: data.draws || 0,
-          losses: data.losses || 0,
-          goalsFor: data.goalsFor || 0,
-          goalsAgainst: data.goalsAgainst || 0,
-          goalDifference: data.goalDifference || 0,
-          points: data.points || 0,
-        } as Standing;
-      });
+      const fetchedStandings = standingsSnap.docs
+        .filter(doc => validTeamIdSet.has(doc.id))
+        .map(doc => {
+          const data = doc.data();
+          const teamInfo = teamsMap.get(doc.id);
+          return {
+            id: doc.id,
+            rank: data.rank || 0,
+            teamName: teamInfo?.name || data.teamName || 'Unknown Team',
+            logoUrl: teamInfo?.logoUrl,
+            played: data.played || 0,
+            wins: data.wins || 0,
+            draws: data.draws || 0,
+            losses: data.losses || 0,
+            goalsFor: data.goalsFor || 0,
+            goalsAgainst: data.goalsAgainst || 0,
+            goalDifference: data.goalDifference || 0,
+            points: data.points || 0,
+          } as Standing;
+        });
 
       if (fetchedStandings.length > 0) {
         fetchedStandings.sort((a, b) => a.rank - b.rank);
         setStandings(fetchedStandings);
       } else {
-        if (competitionData && competitionData.teams) {
-          const initialStandings = competitionData.teams.map((teamId: string, index: number) => {
+        if (validTeamIds.length > 0) {
+          const initialStandings = validTeamIds.map((teamId, index) => {
             const teamInfo = teamsMap.get(teamId);
             return {
               id: teamId,
@@ -193,19 +205,29 @@ export default function StandingsPage() {
         return;
       }
 
-      if (!competitionData.teams || competitionData.teams.length === 0) {
+      let validTeamIds = Array.isArray(competitionData.teams)
+        ? Array.from(new Set((competitionData.teams as unknown[]).map(t => typeof t === 'string' ? t.trim() : '').filter(Boolean)))
+        : [];
+
+      const teamDetailsSnap = await getDocs(collection(db, `clubs/${clubUid}/teams`));
+      const teamDetailsMap = new Map(teamDetailsSnap.docs.map(d => [d.id, d.data()]));
+
+      const missingTeamIds = validTeamIds.filter((id) => !teamDetailsMap.has(id));
+      if (missingTeamIds.length > 0) {
+        console.warn('[AdminStandingsRecalc] 存在しないチームIDを除外:', missingTeamIds);
+        validTeamIds = validTeamIds.filter((id) => teamDetailsMap.has(id));
+      }
+
+      if (validTeamIds.length === 0) {
         toast.error('大会にチームが登録されていません。');
         console.log('No teams in competition.');
         setLoading(false);
         return;
       }
-      console.log(`Found ${competitionData.teams.length} teams in the competition.`);
-
-      const teamDetailsSnap = await getDocs(collection(db, `clubs/${clubUid}/teams`));
-      const teamDetailsMap = new Map(teamDetailsSnap.docs.map(d => [d.id, d.data()]));
+      console.log(`Found ${validTeamIds.length} valid teams in the competition.`);
 
       const standingsMap = new Map<string, Standing>();
-      for (const teamId of competitionData.teams) {
+      for (const teamId of validTeamIds) {
         const teamDetails = teamDetailsMap.get(teamId);
         standingsMap.set(teamId, {
           id: teamId,
@@ -283,6 +305,8 @@ export default function StandingsPage() {
         const { logoUrl, ...dataToSave } = standing;
         batch.set(docRef, dataToSave);
       });
+      // 参加チームから外れた順位表ドキュメントは削除せず、過去の手入力順位補正などを保護する。
+      // 表示・API側で competition.teams に含まれる ID のみを返すため Unknown Team は表示されない。
       await batch.commit();
 
       setStandings(finalStandings);
@@ -319,6 +343,7 @@ export default function StandingsPage() {
       const { logoUrl, ...dataToSave } = standing;
       batch.set(docRef, dataToSave);
     });
+    // 外れたチームの順位表ドキュメントは削除せず、過去の手入力補正を保護する
 
     try {
       await batch.commit();

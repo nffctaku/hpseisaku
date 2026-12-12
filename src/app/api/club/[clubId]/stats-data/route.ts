@@ -296,13 +296,22 @@ export async function GET(request: NextRequest, context: { params: Promise<{ clu
       }
     }
 
-    // Use cached aggregated stats if present (but still return matches for UI computations)
+    // Use cached aggregated stats if present and version matches (but still return matches for UI computations)
     const cacheRef = db.collection(`clubs/${ownerUid}/public_stats_index`).doc(cacheDocId);
     const cacheSnap = await cacheRef.get();
     let cachedAggregatedStats: Record<string, AggregatedPlayerStats> | null = null;
     if (cacheSnap.exists) {
       const cached = cacheSnap.data() as any;
-      if (cached && cached.aggregatedStats && typeof cached.aggregatedStats === 'object') {
+      const cacheValid =
+        cached &&
+        cached.aggregatedStats &&
+        typeof cached.aggregatedStats === 'object' &&
+        typeof cached.statsCacheVersion === 'number' &&
+        cached.statsCacheVersion === statsCacheVersion &&
+        cached.teamKey === teamKey &&
+        cached.seasonKey === seasonKey &&
+        cached.competitionKey === competitionKey;
+      if (cacheValid) {
         cachedAggregatedStats = cached.aggregatedStats as Record<string, AggregatedPlayerStats>;
       }
     }

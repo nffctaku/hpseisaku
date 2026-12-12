@@ -210,15 +210,31 @@ export default function EditCompetitionPage() {
     if (!clubUid) return;
     setSaving(true);
     try {
+      const existingTeamIds = new Set(allTeams.map((t) => t.id));
+      const sanitizedTeams = Array.from(new Set((data.teams || []).map(id => String(id).trim()).filter(Boolean)));
+      const validTeamIds = sanitizedTeams.filter((id) => existingTeamIds.has(id));
+      if (validTeamIds.length < sanitizedTeams.length) {
+        console.warn('[EditCompetitionPage] 存在しないチームIDが含まれていたため無視しました:', sanitizedTeams.filter((id) => !existingTeamIds.has(id)));
+      }
+      if (validTeamIds.length === 0) {
+        toast.error("有効なチームが1つ以上必要です。");
+        setSaving(false);
+        return;
+      }
+
       const compRef = doc(db, `clubs/${clubUid}/competitions`, competitionId);
       await updateDoc(compRef, {
         name: data.name,
         season: data.season,
-        teams: data.teams,
+        teams: validTeamIds,
         teamCount: data.teamCount ?? null,
         logoUrl: data.logoUrl || null,
         rankLabels: Array.isArray(data.rankLabels) ? data.rankLabels : [],
       });
+
+      // 古い順位表ドキュメントは削除せず、表示・集計時に competition.teams でフィルタする。
+      // これにより手入力の順位補正など、過去の大会成績記録を誤って失うことを防ぐ。
+
       toast.success("大会情報が更新されました。");
       router.push("/admin/competitions");
     } catch (error) {

@@ -460,6 +460,17 @@ export default function NewCompetitionPage() {
       const idToken = await currentUser.getIdToken();
 
       console.log("[CompetitionNewPage] submitting", { clubUid, body: data });
+      const existingTeamIds = new Set(allTeams.map((t) => t.id));
+      const sanitizedTeams = Array.from(new Set((data.teams || []).map(id => String(id).trim()).filter(Boolean)));
+      const validTeamIds = sanitizedTeams.filter((id) => existingTeamIds.has(id));
+      if (validTeamIds.length < sanitizedTeams.length) {
+        console.warn('[CompetitionNewPage] 存在しないチームIDが含まれていたため無視しました:', sanitizedTeams.filter((id) => !existingTeamIds.has(id)));
+      }
+      if (validTeamIds.length === 0) {
+        toast.error("有効なチームが1つ以上必要です。");
+        setLoading(false);
+        return;
+      }
       const res = await fetch("/api/club/competitions", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
@@ -469,7 +480,7 @@ export default function NewCompetitionPage() {
           format: data.format,
           leagueRounds: data.leagueRounds,
           cupRounds: data.cupRounds,
-          teams: data.teams,
+          teams: validTeamIds,
           teamCount: data.teamCount,
           logoUrl: data.logoUrl,
           showOnHome: data.showOnHome,

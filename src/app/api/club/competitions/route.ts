@@ -75,14 +75,28 @@ export async function POST(req: NextRequest) {
       rankLabels,
     } = body;
 
-    if (!name || !season || !format || !Array.isArray(teams) || teams.length === 0) {
+    const sanitizedTeams = Array.isArray(teams)
+      ? Array.from(new Set(teams.map(id => typeof id === 'string' ? id.trim() : '').filter(Boolean)))
+      : [];
+
+    if (!name || !season || !format || sanitizedTeams.length === 0) {
       return NextResponse.json({ success: false, error: "Invalid input" }, { status: 400 });
     }
 
-    const [effectivePlan, countSnap] = await Promise.all([
+    const [effectivePlan, countSnap, teamsSnap] = await Promise.all([
       getEffectivePlanForUid(uid),
       db.collection(`clubs/${clubUid}/competitions`).where("season", "==", season).count().get(),
+      db.collection(`clubs/${clubUid}/teams`).get(),
     ]);
+
+    const existingTeamIds = new Set(teamsSnap.docs.map((d) => d.id));
+    const invalidTeamIds = sanitizedTeams.filter((id) => !existingTeamIds.has(id));
+    if (invalidTeamIds.length > 0) {
+      return NextResponse.json(
+        { success: false, error: `存在しないチームIDが含まれています: ${invalidTeamIds.join(", ")}` },
+        { status: 400 }
+      );
+    }
 
     const { plan, tier } = effectivePlan;
     const limit = getPlanLimit("competitions_per_season", tier);
@@ -114,7 +128,7 @@ export async function POST(req: NextRequest) {
       name: String(name).trim(),
       season: String(season),
       format,
-      teams,
+      teams: sanitizedTeams,
       logoUrl: logoUrl && logoUrl !== "" ? logoUrl : null,
       showOnHome: !!showOnHome,
       showOnTable: format === "cup" ? false : !!showOnTable,
